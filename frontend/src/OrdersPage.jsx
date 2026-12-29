@@ -15,8 +15,7 @@ import {
   LoaderCircle
 } from "lucide-react";
 
-const ORDERS_API =
-  "http://127.0.0.1:5000/api/orders";
+import { API_ENDPOINTS } from "./config";
 
 
 // ============================================
@@ -24,9 +23,7 @@ const ORDERS_API =
 // ============================================
 
 function formatOrder(order) {
-
   return {
-
     id: order.order_id,
 
     customer:
@@ -54,9 +51,7 @@ function formatOrder(order) {
       order.expected_delivery ||
       order.delivered ||
       "Not available"
-
   };
-
 }
 
 
@@ -65,9 +60,7 @@ function formatOrder(order) {
 // ============================================
 
 function formatPrice(price) {
-
   return `₹${price.toLocaleString("en-IN")}`;
-
 }
 
 
@@ -76,9 +69,7 @@ function formatPrice(price) {
 // ============================================
 
 function getStatusClass(status) {
-
   switch (status) {
-
     case "Delivered":
       return "delivered";
 
@@ -96,9 +87,7 @@ function getStatusClass(status) {
 
     default:
       return "";
-
   }
-
 }
 
 
@@ -107,7 +96,6 @@ function getStatusClass(status) {
 // ============================================
 
 export default function OrdersPage() {
-
   const [orders, setOrders] = useState([]);
 
   const [search, setSearch] = useState("");
@@ -116,65 +104,51 @@ export default function OrdersPage() {
 
   const [loading, setLoading] = useState(true);
 
-  const [refreshing, setRefreshing] =
-    useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   const [error, setError] = useState("");
 
-  const [lastUpdated, setLastUpdated] =
-    useState(null);
+  const [lastUpdated, setLastUpdated] = useState(null);
 
 
   // ==========================================
-  // FETCH REAL POSTGRESQL ORDERS
+  // FETCH POSTGRESQL ORDERS THROUGH BACKEND
   // ==========================================
 
   const loadOrders = async (
     signal,
     manualRefresh = false
   ) => {
-
     try {
-
       if (manualRefresh) {
-
         setRefreshing(true);
-
       } else {
-
         setLoading(true);
-
       }
 
       setError("");
 
       const response = await fetch(
-
-        ORDERS_API,
-
-        { signal }
-
+        API_ENDPOINTS.orders,
+        {
+          signal,
+          cache: "no-store"
+        }
       );
 
       const data = await response.json();
 
       if (!response.ok || !data.success) {
-
         throw new Error(
-
           data.error ||
           "Unable to retrieve orders."
-
         );
-
       }
 
       if (!Array.isArray(data.orders)) {
-
         throw new Error(
           "Invalid orders received from server."
         );
-
       }
 
       const databaseOrders =
@@ -187,11 +161,8 @@ export default function OrdersPage() {
       );
 
     } catch (err) {
-
       if (err.name === "AbortError") {
-
         return;
-
       }
 
       console.error(
@@ -200,28 +171,17 @@ export default function OrdersPage() {
       );
 
       setError(
-
         err.message === "Failed to fetch"
-
           ? "Unable to connect to the backend. Please check that the Flask server is available."
-
-          : err.message ||
-            "Something went wrong."
-
+          : err.message || "Something went wrong."
       );
 
     } finally {
-
       if (!signal?.aborted) {
-
         setLoading(false);
-
         setRefreshing(false);
-
       }
-
     }
-
   };
 
 
@@ -230,30 +190,24 @@ export default function OrdersPage() {
   // ==========================================
 
   useEffect(() => {
-
     const controller = new AbortController();
 
     loadOrders(controller.signal);
 
     return () => {
-
       controller.abort();
-
     };
-
   }, []);
 
 
   // ==========================================
-  // REFRESH REAL DATABASE DATA
+  // REFRESH DATABASE DATA
   // ==========================================
 
   const refreshOrders = () => {
-
     if (refreshing || loading) return;
 
     loadOrders(undefined, true);
-
   };
 
 
@@ -262,44 +216,28 @@ export default function OrdersPage() {
   // ==========================================
 
   const filteredOrders = orders.filter(
-
     (order) => {
-
       const query =
         search.toLowerCase().trim();
 
       const matchesSearch = [
-
         order.id,
-
         order.customer,
-
         order.product,
-
         order.tracking,
-
         order.courier
-
       ].some((value) =>
-
         String(value || "")
           .toLowerCase()
           .includes(query)
-
       );
 
-
       const matchesFilter =
-
         filter === "All" ||
-
         order.status === filter;
 
-
       return matchesSearch && matchesFilter;
-
     }
-
   );
 
 
@@ -308,31 +246,21 @@ export default function OrdersPage() {
   // ==========================================
 
   const processingCount = orders.filter(
-
     (order) =>
-
       order.status === "Processing"
-
   ).length;
 
 
   const deliveredCount = orders.filter(
-
     (order) =>
-
       order.status === "Delivered"
-
   ).length;
 
 
   const inTransitCount = orders.filter(
-
     (order) =>
-
       order.status === "Shipped" ||
-
       order.status === "Out for Delivery"
-
   ).length;
 
 
@@ -341,66 +269,45 @@ export default function OrdersPage() {
   // ==========================================
 
   return (
-
     <div className="orders-page">
-
 
       {/* PAGE HEADER */}
 
       <div className="page-title">
-
         <div>
-
           <h1>Sample Orders</h1>
 
           <p>
-
             Explore Aura Skincare's simulated
             customer orders stored in PostgreSQL.
-
           </p>
-
         </div>
 
-
         <button
-
           className="secondary-btn"
-
           onClick={refreshOrders}
-
           disabled={loading || refreshing}
-
         >
-
           {refreshing ? (
-
             <LoaderCircle
               size={17}
               className="orders-spinner"
             />
-
           ) : (
-
             <RotateCcw size={17} />
-
           )}
 
           {refreshing
             ? "Refreshing..."
             : "Refresh Orders"}
-
         </button>
-
       </div>
 
 
       {/* LAST DATABASE UPDATE */}
 
       {lastUpdated && !error && (
-
         <div className="orders-live-info">
-
           <span className="orders-live-dot"></span>
 
           Connected to PostgreSQL
@@ -408,57 +315,39 @@ export default function OrdersPage() {
           <span>•</span>
 
           Last updated: {lastUpdated}
-
         </div>
-
       )}
 
 
       {/* DATABASE ERROR */}
 
       {error && (
-
         <div
           className="orders-api-error"
           role="alert"
         >
-
           <AlertCircle size={22} />
 
           <div>
-
             <strong>Unable to load orders</strong>
-
             <p>{error}</p>
-
           </div>
 
-
           <button
-
             className="secondary-btn"
-
             onClick={refreshOrders}
-
             disabled={refreshing}
-
           >
-
             Try again
-
           </button>
-
         </div>
-
       )}
 
 
       {/* LOADING STATE */}
 
       {loading && (
-
         <div className="page-card orders-loading">
-
           <LoaderCircle
             size={38}
             className="orders-spinner"
@@ -467,254 +356,162 @@ export default function OrdersPage() {
           <h2>Loading orders...</h2>
 
           <p>
-
             Retrieving the latest records
             from PostgreSQL.
-
           </p>
-
         </div>
-
       )}
 
 
       {/* ORDER STATISTICS */}
 
       {!loading && (
-
         <div className="orders-stats">
 
-
           <div className="page-card order-stat">
-
             <div className="order-stat-icon purple">
-
               <Package size={24} />
-
             </div>
 
             <div>
-
               <p>Total Orders</p>
-
               <h2>{orders.length}</h2>
-
             </div>
-
           </div>
 
 
           <div className="page-card order-stat">
-
             <div className="order-stat-icon orange">
-
               <Clock size={24} />
-
             </div>
 
             <div>
-
               <p>Processing</p>
-
               <h2>{processingCount}</h2>
-
             </div>
-
           </div>
 
 
           <div className="page-card order-stat">
-
             <div className="order-stat-icon blue">
-
               <Truck size={24} />
-
             </div>
 
             <div>
-
               <p>In Transit</p>
-
               <h2>{inTransitCount}</h2>
-
             </div>
-
           </div>
 
 
           <div className="page-card order-stat">
-
             <div className="order-stat-icon green">
-
               <CheckCircle size={24} />
-
             </div>
 
             <div>
-
               <p>Delivered</p>
-
               <h2>{deliveredCount}</h2>
-
             </div>
-
           </div>
 
         </div>
-
       )}
 
 
       {/* SEARCH AND FILTER */}
 
       {!loading && (
-
         <div className="page-card orders-toolbar">
-
           <div>
-
             <h2>Order Directory</h2>
 
             <p>
-
               Search and inspect database orders.
-
             </p>
-
           </div>
-
 
           <div className="orders-filters">
 
             <div className="history-search">
-
               <Search size={19} />
 
               <input
-
                 placeholder="Search orders..."
-
                 value={search}
-
                 onChange={(event) =>
-
                   setSearch(event.target.value)
-
                 }
-
               />
-
             </div>
 
-
             <select
-
               value={filter}
-
               onChange={(event) =>
-
                 setFilter(event.target.value)
-
               }
-
             >
-
               <option>All</option>
-
               <option>Processing</option>
-
               <option>Shipped</option>
-
               <option>Out for Delivery</option>
-
               <option>Delivered</option>
-
               <option>Cancelled</option>
-
             </select>
 
           </div>
-
         </div>
-
       )}
 
 
-      {/* REAL DATABASE ORDER CARDS */}
+      {/* DATABASE ORDER CARDS */}
 
       {!loading && (
-
         <div className="orders-grid">
 
           {filteredOrders.map((order) => (
-
             <div
-
               className="page-card order-card"
-
               key={order.id}
-
             >
-
 
               {/* PRODUCT HEADER */}
 
               <div className="order-card-header">
-
                 <div className="order-product-icon">
-
                   <ShoppingBag size={25} />
-
                 </div>
 
-
                 <span
-
                   className={`order-status ${
                     getStatusClass(order.status)
                   }`}
-
                 >
-
                   {order.status}
-
                 </span>
-
               </div>
 
 
               {/* PRODUCT DETAILS */}
 
               <div className="order-product">
-
                 <span>{order.id}</span>
-
                 <h2>{order.product}</h2>
-
                 <p>{order.customer}</p>
-
               </div>
 
 
               {/* PRICE AND PAYMENT */}
 
               <div className="order-price-row">
-
                 <strong>
-
                   {formatPrice(order.price)}
-
                 </strong>
 
-
                 <span>
-
                   <CreditCard size={15} />
-
                   {order.payment}
-
                 </span>
-
               </div>
 
 
@@ -725,61 +522,33 @@ export default function OrdersPage() {
 
               <div className="order-info">
 
-
                 <div>
-
                   <Truck size={18} />
 
                   <div>
-
                     <span>Courier</span>
-
-                    <strong>
-
-                      {order.courier}
-
-                    </strong>
-
+                    <strong>{order.courier}</strong>
                   </div>
-
                 </div>
 
 
                 <div>
-
                   <Package size={18} />
 
                   <div>
-
                     <span>Tracking ID</span>
-
-                    <strong>
-
-                      {order.tracking}
-
-                    </strong>
-
+                    <strong>{order.tracking}</strong>
                   </div>
-
                 </div>
 
 
                 <div>
-
                   <MapPin size={18} />
 
                   <div>
-
                     <span>Delivery information</span>
-
-                    <strong>
-
-                      {order.delivery}
-
-                    </strong>
-
+                    <strong>{order.delivery}</strong>
                   </div>
-
                 </div>
 
               </div>
@@ -788,45 +557,29 @@ export default function OrdersPage() {
               {/* CANCELLATION ELIGIBILITY */}
 
               <div
-
                 className={`cancellation-info ${
                   order.status === "Processing"
                     ? "eligible"
                     : "not-eligible"
                 }`}
-
               >
-
                 {order.status === "Processing" ? (
-
                   <>
-
                     <CheckCircle size={17} />
-
                     Eligible for cancellation
-
                   </>
-
                 ) : (
-
                   <>
-
                     <XCircle size={17} />
-
                     Not eligible for cancellation
-
                   </>
-
                 )}
-
               </div>
 
             </div>
-
           ))}
 
         </div>
-
       )}
 
 
@@ -834,48 +587,34 @@ export default function OrdersPage() {
 
       {!loading && !error &&
         filteredOrders.length === 0 && (
-
           <div className="page-card orders-empty">
-
             <AlertCircle size={38} />
 
             <h2>No orders found</h2>
 
             <p>
-
               Try changing your search or filter.
-
             </p>
-
           </div>
-
         )}
 
 
       {/* STORE CANCELLATION POLICY */}
 
       <div className="orders-policy">
-
         <AlertCircle size={21} />
 
         <div>
-
           <strong>Cancellation policy</strong>
 
           <p>
-
             Only orders with Processing status can
             be cancelled, after customer verification
             and explicit confirmation.
-
           </p>
-
         </div>
-
       </div>
 
     </div>
-
   );
-
 }
