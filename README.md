@@ -74,3 +74,20 @@ React Frontend (Vercel)
                       |
                       v
               Database Tools
+
+
+
+## Known Limitations and Incomplete Features
+
+- The primary AI voice is configured and tested.
+- Support for a second voice configuration has been
+  implemented, but the second voice is not fully
+  configured or tested.
+- The application uses mock customer and order data
+  for demonstration purposes.
+- Production-grade authentication and authorization
+  are not implemented.
+- Cloud hosting may experience initial startup delays
+  on free-tier services.
+- AI and voice services are subject to provider
+  usage limits.
