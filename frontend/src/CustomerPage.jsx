@@ -33,6 +33,117 @@ const VOICE_RESULT_TOPIC = "aria.voice.result";
 
 const VOICE_TIMEOUT = 15000;
 
+const BACKEND_WAKE_ATTEMPTS = 6;
+const BACKEND_WAKE_TIMEOUT = 12000;
+const BACKEND_RETRY_DELAY = 2000;
+
+function createAbortError() {
+  return new DOMException("Request cancelled.", "AbortError");
+}
+
+function waitForRetry(milliseconds, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(createAbortError());
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, milliseconds);
+
+    function onAbort() {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      reject(createAbortError());
+    }
+
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+async function fetchWithRetry(
+  url,
+  options = {},
+  {
+    signal,
+    attempts = BACKEND_WAKE_ATTEMPTS,
+    timeoutMs = BACKEND_WAKE_TIMEOUT,
+    delayMs = BACKEND_RETRY_DELAY,
+    retryNetworkErrors = true,
+    onRetry
+  } = {}
+) {
+  let lastError = new Error("Backend is unavailable.");
+
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    if (signal?.aborted) throw createAbortError();
+
+    const controller = new AbortController();
+    let timedOut = false;
+
+    const onAbort = () => controller.abort();
+
+    signal?.addEventListener("abort", onAbort, { once: true });
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+
+    try {
+      const response = await fetch(url, {
+        ...options,
+        signal: controller.signal
+      });
+
+      if (response.ok) return response;
+
+      const retryable = [429, 502, 503, 504].includes(response.status);
+
+      lastError = new Error(
+        `Backend returned HTTP ${response.status}.`
+      );
+
+      if (!retryable) throw lastError;
+
+    } catch (err) {
+      if (signal?.aborted) throw createAbortError();
+
+      const isTimeout = timedOut;
+      const isNetworkError = err instanceof TypeError;
+
+      if (!isTimeout && !isNetworkError) {
+        // HTTP errors thrown above are retried only if explicitly transient.
+        if (!/HTTP (429|502|503|504)/.test(err.message)) {
+          throw err;
+        }
+      }
+
+      if (!retryNetworkErrors && (isTimeout || isNetworkError)) {
+        throw err;
+      }
+
+      lastError = isTimeout
+        ? new Error("The backend is taking longer than expected.")
+        : err;
+
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    }
+
+    if (attempt < attempts) {
+      onRetry?.(attempt);
+      await waitForRetry(delayMs, signal);
+    }
+  }
+
+  throw lastError;
+}
+
+
 
 // ============================================
 // ARIA VOICES
@@ -336,6 +447,15 @@ export default function CustomerPage() {
 
     useState(false);
 
+  // Render can sleep on the free tier. Wake it before enabling calls.
+  const [backendState, setBackendState] = useState("checking");
+
+  const [backendRetryCount, setBackendRetryCount] = useState(0);
+
+  const [backendRetryKey, setBackendRetryKey] = useState(0);
+
+  const callRequestControllerRef = useRef(null);
+
 
   // ------------------------------------------
   // CUSTOMER PREFERENCES
@@ -507,10 +627,58 @@ export default function CustomerPage() {
 
 
   // ============================================
+  // WAKE RENDER AUTOMATICALLY
+  // ============================================
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    setBackendState("checking");
+    setBackendRetryCount(0);
+    setSettingsReady(false);
+
+    const wakeBackend = async () => {
+      try {
+        await fetchWithRetry(
+          `${API_BASE}/`,
+          {
+            method: "GET",
+            cache: "no-store"
+          },
+          {
+            signal: controller.signal,
+            onRetry: attempt => {
+              if (!controller.signal.aborted) {
+                setBackendRetryCount(attempt);
+              }
+            }
+          }
+        );
+
+        if (!controller.signal.aborted) {
+          setBackendState("ready");
+        }
+      } catch (err) {
+        if (err.name !== "AbortError" && !controller.signal.aborted) {
+          console.warn("ARIA backend unavailable:", err.message);
+          setBackendState("failed");
+        }
+      }
+    };
+
+    wakeBackend();
+
+    return () => controller.abort();
+  }, [backendRetryKey]);
+
+
+  // ============================================
   // LOAD MANAGER SETTINGS
   // ============================================
 
   useEffect(() => {
+
+    if (backendState !== "ready") return;
 
     const controller = new AbortController();
 
@@ -639,7 +807,7 @@ export default function CustomerPage() {
 
     return () => controller.abort();
 
-  }, []);
+  }, [backendState]);
 
 
   // ============================================
@@ -942,6 +1110,11 @@ export default function CustomerPage() {
 
   const startCall = async () => {
 
+    if (backendState !== "ready") {
+      setError("ARIA is still preparing. Please wait and try again.");
+      return;
+    }
+
     if (
 
       roomRef.current ||
@@ -964,6 +1137,9 @@ export default function CustomerPage() {
 
 
     let room = null;
+
+    const requestController = new AbortController();
+    callRequestControllerRef.current = requestController;
 
 
     setConnecting(true);
@@ -1010,30 +1186,32 @@ export default function CustomerPage() {
       // STEP 1: GET TOKEN FROM FLASK
       // ======================================
 
-      const response = await fetch(
-
+      const response = await fetchWithRetry(
         TOKEN_API,
-
         {
-
           method: "POST",
-
           headers: {
-
             "Content-Type": "application/json"
-
           },
-
           body: JSON.stringify({
-
             voice: voiceRef.current,
-
             language
-
           })
-
+        },
+        {
+          signal: requestController.signal,
+          attempts: 3,
+          timeoutMs: 12000,
+          delayMs: 1500,
+          // Do not automatically repeat a POST after an ambiguous
+          // network failure; the server may already have created a room.
+          retryNetworkErrors: false,
+          onRetry: () => {
+            if (generation === generationRef.current) {
+              setStatus("Retrying connection");
+            }
+          }
         }
-
       );
 
 
@@ -1719,6 +1897,10 @@ export default function CustomerPage() {
 
     } finally {
 
+      if (callRequestControllerRef.current === requestController) {
+        callRequestControllerRef.current = null;
+      }
+
       if (
 
         generation === generationRef.current
@@ -1743,6 +1925,9 @@ export default function CustomerPage() {
   const endCall = async () => {
 
     generationRef.current += 1;
+
+    callRequestControllerRef.current?.abort();
+    callRequestControllerRef.current = null;
 
 
     const room = roomRef.current;
@@ -2396,6 +2581,9 @@ export default function CustomerPage() {
 
       generationRef.current += 1;
 
+      callRequestControllerRef.current?.abort();
+      callRequestControllerRef.current = null;
+
 
       connectingRef.current = false;
 
@@ -2627,6 +2815,10 @@ export default function CustomerPage() {
 
                 ? "Call in progress"
 
+                : backendState === "checking"
+                ? "Preparing Aria..."
+                : backendState === "failed"
+                ? "Aria is temporarily unavailable"
                 : "Talk to Aria"}
 
             </h2>
@@ -2646,6 +2838,10 @@ export default function CustomerPage() {
 
                 ? "Speak naturally. Aria is listening."
 
+                : backendState === "checking"
+                ? "Waking up the voice server. This can take up to a minute."
+                : backendState === "failed"
+                ? "The server did not respond. Please retry."
                 : "Start a voice conversation or type your question."}
 
             </p>
@@ -2708,6 +2904,8 @@ export default function CustomerPage() {
                 className="primary-btn call-btn"
 
                 onClick={startCall}
+
+                disabled={backendState !== "ready"}
 
               >
 
@@ -2787,7 +2985,7 @@ export default function CustomerPage() {
           {/* ================================== */}
 
 
-          <div className="demo-note">
+          <div className="demo-note" role="status" aria-live="polite">
 
             {active
 
@@ -2797,9 +2995,25 @@ export default function CustomerPage() {
 
               ? "Establishing secure connection..."
 
-              : "Real voice connection ready to start"}
+              : backendState === "checking"
+              ? `Preparing ARIA, please wait...${backendRetryCount ? ` (Retry ${backendRetryCount})` : ""}`
+              : backendState === "failed"
+              ? "ARIA could not reach the voice server."
+              : "ARIA is ready to start"}
 
           </div>
+
+          {backendState === "failed" && !active && !connecting && (
+            <button
+              type="button"
+              className="secondary-btn"
+              onClick={() => setBackendRetryKey(value => value + 1)}
+              style={{ marginTop: "12px" }}
+            >
+              <RotateCcw size={18} />
+              Retry connection
+            </button>
+          )}
 
 
           {/* ================================== */}
