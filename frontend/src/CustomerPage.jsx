@@ -72,7 +72,8 @@ async function fetchWithRetry(
     timeoutMs = BACKEND_WAKE_TIMEOUT,
     delayMs = BACKEND_RETRY_DELAY,
     retryNetworkErrors = true,
-    onRetry
+    onRetry,
+    validateResponse
   } = {}
 ) {
   let lastError = new Error("Backend is unavailable.");
@@ -98,7 +99,20 @@ async function fetchWithRetry(
         signal: controller.signal
       });
 
-      if (response.ok) return response;
+      if (response.ok) {
+        if (validateResponse) {
+          try {
+            await validateResponse(response.clone());
+          } catch (validationError) {
+            // A successful HTTP response with an invalid service payload
+            // is treated as a failed readiness check and can be retried.
+            validationError.retryable = true;
+            throw validationError;
+          }
+        }
+
+        return response;
+      }
 
       const retryable = [429, 502, 503, 504].includes(response.status);
 
@@ -113,8 +127,9 @@ async function fetchWithRetry(
 
       const isTimeout = timedOut;
       const isNetworkError = err instanceof TypeError;
+      const isValidationError = err.retryable === true;
 
-      if (!isTimeout && !isNetworkError) {
+      if (!isTimeout && !isNetworkError && !isValidationError) {
         // HTTP errors thrown above are retried only if explicitly transient.
         if (!/HTTP (429|502|503|504)/.test(err.message)) {
           throw err;
@@ -449,6 +464,7 @@ export default function CustomerPage() {
 
   // Render can sleep on the free tier. Wake it before enabling calls.
   const [backendState, setBackendState] = useState("checking");
+  const [backendStage, setBackendStage] = useState("connecting");
 
   const [backendRetryCount, setBackendRetryCount] = useState(0);
 
@@ -634,11 +650,13 @@ export default function CustomerPage() {
     const controller = new AbortController();
 
     setBackendState("checking");
+    setBackendStage("connecting");
     setBackendRetryCount(0);
     setSettingsReady(false);
 
     const wakeBackend = async () => {
       try {
+        // STEP 1: Wake the Flask service.
         await fetchWithRetry(
           `${API_BASE}/`,
           {
@@ -655,12 +673,57 @@ export default function CustomerPage() {
           }
         );
 
+        if (controller.signal.aborted) return;
+
+        // STEP 2: Verify that the order API is responding with
+        // the expected JSON payload before enabling Start Call.
+        setBackendStage("verifying");
+        setBackendRetryCount(0);
+
+        await fetchWithRetry(
+          `${API_BASE}/api/orders`,
+          {
+            method: "GET",
+            cache: "no-store",
+            headers: {
+              Accept: "application/json"
+            }
+          },
+          {
+            signal: controller.signal,
+            onRetry: attempt => {
+              if (!controller.signal.aborted) {
+                setBackendRetryCount(attempt);
+              }
+            },
+            validateResponse: async response => {
+              let data;
+
+              try {
+                data = await response.json();
+              } catch (_) {
+                throw new Error(
+                  "Order service returned invalid JSON."
+                );
+              }
+
+              if (!data || data.success !== true) {
+                throw new Error(
+                  "Order service did not confirm readiness."
+                );
+              }
+            }
+          }
+        );
+
         if (!controller.signal.aborted) {
+          setBackendStage("ready");
           setBackendState("ready");
         }
       } catch (err) {
         if (err.name !== "AbortError" && !controller.signal.aborted) {
           console.warn("ARIA backend unavailable:", err.message);
+          setBackendStage("failed");
           setBackendState("failed");
         }
       }
@@ -2839,9 +2902,11 @@ export default function CustomerPage() {
                 ? "Speak naturally. Aria is listening."
 
                 : backendState === "checking"
-                ? "Waking up the voice server. This can take up to a minute."
+                ? backendStage === "verifying"
+                  ? "Verifying order service..."
+                  : "Connecting to backend..."
                 : backendState === "failed"
-                ? "The server did not respond. Please retry."
+                ? "The server or order service did not respond correctly. Please retry."
                 : "Start a voice conversation or type your question."}
 
             </p>
@@ -2996,10 +3061,10 @@ export default function CustomerPage() {
               ? "Establishing secure connection..."
 
               : backendState === "checking"
-              ? `Preparing ARIA, please wait...${backendRetryCount ? ` (Retry ${backendRetryCount})` : ""}`
+              ? `${backendStage === "verifying" ? "Verifying order service..." : "Connecting to backend..."}${backendRetryCount ? ` (Retry ${backendRetryCount})` : ""}`
               : backendState === "failed"
-              ? "ARIA could not reach the voice server."
-              : "ARIA is ready to start"}
+              ? "ARIA could not verify the backend and order service."
+              : "Ready to start"}
 
           </div>
 
