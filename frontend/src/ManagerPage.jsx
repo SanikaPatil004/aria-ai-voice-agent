@@ -1,3 +1,4 @@
+import { API_ENDPOINTS } from "./config";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -37,11 +38,6 @@ const defaultSettings = {
   allowVoiceChange: true
 
 };
-
-
-const API_URL =
-
-  "http://127.0.0.1:5000/api/settings";
 
 
 // ==========================================
@@ -475,7 +471,7 @@ export default function ManagerPage() {
 
         const response = await fetch(
 
-          API_URL,
+          API_ENDPOINTS.settings,
 
           {
             signal: controller.signal
@@ -616,7 +612,7 @@ export default function ManagerPage() {
 
       const response = await fetch(
 
-        API_URL,
+        API_ENDPOINTS.settings,
 
         {
 
@@ -777,7 +773,7 @@ export default function ManagerPage() {
 
       const response = await fetch(
 
-        `${API_URL}/reset`,
+        API_ENDPOINTS.resetSettings,
 
         {
 
