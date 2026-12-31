@@ -16,8 +16,7 @@ import {
   RefreshCw
 } from "lucide-react";
 
-const API_URL = "http://127.0.0.1:5000/api/history";
-
+import { API_ENDPOINTS } from "./config";
 
 // ================================================
 // SAFE ARRAY CONVERSION
@@ -31,7 +30,6 @@ function toArray(value) {
   if (typeof value === "string") {
     try {
       const parsed = JSON.parse(value);
-
       return Array.isArray(parsed) ? parsed : [];
     } catch {
       return [];
@@ -40,7 +38,6 @@ function toArray(value) {
 
   return [];
 }
-
 
 // ================================================
 // NORMALIZE DATABASE RECORDS
@@ -56,9 +53,7 @@ function normalizeCall(call) {
   );
 
   return {
-    id: String(
-      call.id ?? call.call_id ?? "Unknown"
-    ),
+    id: String(call.id ?? call.call_id ?? "Unknown"),
 
     orderId:
       call.orderId ?? call.order_id ?? null,
@@ -118,8 +113,7 @@ function normalizeCall(call) {
         item.tool_name ??
         "Unknown tool",
 
-      success:
-        item.success ?? null,
+      success: item.success ?? null,
 
       timestamp:
         item.timestamp ??
@@ -128,7 +122,6 @@ function normalizeCall(call) {
     }))
   };
 }
-
 
 // ================================================
 // FORMAT CALL DURATION
@@ -149,7 +142,6 @@ function formatDuration(seconds) {
     remainingSeconds
   ).padStart(2, "0")}`;
 }
-
 
 // ================================================
 // FORMAT DATE
@@ -175,7 +167,6 @@ function formatDate(value) {
   });
 }
 
-
 // ================================================
 // VERIFICATION LABEL
 // ================================================
@@ -191,7 +182,6 @@ function getVerification(verified) {
 
   return "Pending";
 }
-
 
 // ================================================
 // SPEAKER LABEL
@@ -218,7 +208,6 @@ function getSpeaker(role) {
   return role || "Unknown";
 }
 
-
 // ================================================
 // RESOLUTION BADGE
 // ================================================
@@ -240,7 +229,6 @@ function getResolutionClass(resolution) {
   return "warning";
 }
 
-
 // ================================================
 // MAIN HISTORY PAGE
 // ================================================
@@ -259,7 +247,6 @@ export default function HistoryPage() {
 
   const [error, setError] = useState("");
 
-
   // ==============================================
   // FETCH REAL HISTORY
   // ==============================================
@@ -269,9 +256,14 @@ export default function HistoryPage() {
     setError("");
 
     try {
-      const response = await fetch(API_URL, {
-        signal
-      });
+      const response = await fetch(
+        API_ENDPOINTS.history,
+        {
+          method: "GET",
+          cache: "no-store",
+          signal
+        }
+      );
 
       const data = await response.json();
 
@@ -313,7 +305,8 @@ export default function HistoryPage() {
     } catch (err) {
       if (err.name !== "AbortError") {
         setError(
-          err.message || "Could not connect to the backend."
+          err.message ||
+          "Could not connect to the backend."
         );
       }
     } finally {
@@ -322,7 +315,6 @@ export default function HistoryPage() {
       }
     }
   };
-
 
   // ==============================================
   // LOAD ON PAGE OPEN
@@ -337,7 +329,6 @@ export default function HistoryPage() {
       controller.abort();
     };
   }, []);
-
 
   // ==============================================
   // SEARCH AND FILTER
@@ -371,7 +362,6 @@ export default function HistoryPage() {
     return matchesSearch && matchesFilter;
   });
 
-
   // ==============================================
   // STATISTICS
   // ==============================================
@@ -393,7 +383,6 @@ export default function HistoryPage() {
   const verifiedCount = calls.filter(
     (call) => call.verified === true
   ).length;
-
 
   // ==============================================
   // UI
@@ -426,7 +415,6 @@ export default function HistoryPage() {
 
       </div>
 
-
       {/* STATISTICS */}
 
       <div className="history-stats">
@@ -444,7 +432,6 @@ export default function HistoryPage() {
 
         </div>
 
-
         <div className="page-card history-stat">
 
           <div className="history-stat-icon green">
@@ -458,7 +445,6 @@ export default function HistoryPage() {
 
         </div>
 
-
         <div className="page-card history-stat">
 
           <div className="history-stat-icon blue">
@@ -471,7 +457,6 @@ export default function HistoryPage() {
           </div>
 
         </div>
-
 
         <div className="page-card history-stat">
 
@@ -487,7 +472,6 @@ export default function HistoryPage() {
         </div>
 
       </div>
-
 
       {/* ERROR STATE */}
 
@@ -530,7 +514,6 @@ export default function HistoryPage() {
         </div>
       )}
 
-
       {/* HISTORY TABLE */}
 
       <div className="page-card history-table-card">
@@ -544,7 +527,6 @@ export default function HistoryPage() {
               Search and inspect individual calls.
             </p>
           </div>
-
 
           <div className="history-filters">
 
@@ -561,7 +543,6 @@ export default function HistoryPage() {
               />
 
             </div>
-
 
             <select
               value={filter}
@@ -584,7 +565,6 @@ export default function HistoryPage() {
 
         </div>
 
-
         <div className="history-table-wrapper">
 
           <table className="history-table">
@@ -600,7 +580,6 @@ export default function HistoryPage() {
                 <th>Details</th>
               </tr>
             </thead>
-
 
             <tbody>
 
@@ -629,20 +608,17 @@ export default function HistoryPage() {
 
                     </td>
 
-
                     {/* INTENT */}
 
                     <td>
                       {call.intent || "Not recorded"}
                     </td>
 
-
                     {/* ORDER ID */}
 
                     <td>
                       {call.orderId || "—"}
                     </td>
-
 
                     {/* VERIFICATION */}
 
@@ -661,7 +637,6 @@ export default function HistoryPage() {
                       </span>
 
                     </td>
-
 
                     {/* RESOLUTION */}
 
@@ -682,13 +657,11 @@ export default function HistoryPage() {
 
                     </td>
 
-
                     {/* DURATION */}
 
                     <td>
                       {formatDuration(call.durationSeconds)}
                     </td>
-
 
                     {/* VIEW DETAILS */}
 
@@ -729,7 +702,6 @@ export default function HistoryPage() {
 
           </table>
 
-
           {/* LOADING */}
 
           {loading && (
@@ -743,7 +715,6 @@ export default function HistoryPage() {
             </div>
 
           )}
-
 
           {/* EMPTY */}
 
@@ -769,10 +740,7 @@ export default function HistoryPage() {
 
       </div>
 
-
-      {/* ========================================== */}
       {/* SELECTED CALL DETAILS */}
-      {/* ========================================== */}
 
       {selectedCall && (
 
@@ -792,7 +760,6 @@ export default function HistoryPage() {
 
             </div>
 
-
             <button
               className="history-close-btn"
               aria-label="Close details"
@@ -802,7 +769,6 @@ export default function HistoryPage() {
             </button>
 
           </div>
-
 
           {/* METADATA */}
 
@@ -880,7 +846,6 @@ export default function HistoryPage() {
 
           </div>
 
-
           {/* SUMMARY */}
 
           <div className="call-summary">
@@ -897,7 +862,6 @@ export default function HistoryPage() {
 
           </div>
 
-
           {/* TOOLS */}
 
           <div className="call-tools">
@@ -911,7 +875,6 @@ export default function HistoryPage() {
               </h3>
 
             </div>
-
 
             {selectedCall.tools.length > 0 ? (
 
@@ -952,7 +915,6 @@ export default function HistoryPage() {
 
           </div>
 
-
           {/* TRANSCRIPT */}
 
           <div className="call-transcript">
@@ -967,7 +929,6 @@ export default function HistoryPage() {
               </h3>
 
             </div>
-
 
             <div className="transcript-messages">
 
@@ -993,7 +954,6 @@ export default function HistoryPage() {
                       <div className="transcript-avatar">
                         {isAria ? "A" : "C"}
                       </div>
-
 
                       <div>
 
